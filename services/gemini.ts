@@ -71,6 +71,9 @@ Requirements:
         generationConfig: {
           temperature: 0.7,
           maxOutputTokens: 500,
+          // Disable "thinking" — 2.5+ models spend the output budget on reasoning
+          // tokens by default, truncating short outputs like these sentences.
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
@@ -152,6 +155,9 @@ Requirements:
         generationConfig: {
           temperature: 0.8,
           maxOutputTokens: 2000,
+          // Disable "thinking" so the full token budget goes to the story,
+          // not to reasoning tokens (see generateExampleSentences).
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
