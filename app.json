@@ -24,7 +24,10 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "com.personal.vocabptfr",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -40,6 +43,9 @@
       "eas": {
         "projectId": "770b02f9-14fb-4e3c-835b-b9f600a6d572"
       }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/770b02f9-14fb-4e3c-835b-b9f600a6d572"
     }
   }
 }
