@@ -7,7 +7,7 @@ import { getGeminiModel } from './firebase';
 
 const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-flash-latest';
 
 // Cache the resolved model for the app session (one Firestore read per launch).
 let cachedModel: string | null = null;
