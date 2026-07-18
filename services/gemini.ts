@@ -1,8 +1,29 @@
 // Gemini AI service for generating example sentences
-// Get your API key from: https://makersuite.google.com/app/apikey
+// API key is loaded from environment variable EXPO_PUBLIC_GEMINI_API_KEY
+// The model name is read at runtime from Firestore (config/gemini.model) so it
+// can be swapped when Google retires a model — no app rebuild/reinstall needed.
 
-const GEMINI_API_KEY = 'AIzaSyDFMW2t4IereW7pLvMTDvx9erfPO7p-A30'; // Replace with your actual key
-const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+import { getGeminiModel } from './firebase';
+
+const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const DEFAULT_MODEL = 'gemini-2.5-flash';
+
+// Cache the resolved model for the app session (one Firestore read per launch).
+let cachedModel: string | null = null;
+
+async function resolveModel(): Promise<string> {
+  if (cachedModel) {
+    return cachedModel;
+  }
+  const remoteModel = await getGeminiModel();
+  cachedModel = remoteModel ?? DEFAULT_MODEL;
+  return cachedModel;
+}
+
+function buildGeminiUrl(model: string): string {
+  return `${GEMINI_API_BASE}/${model}:generateContent?key=${GEMINI_API_KEY}`;
+}
 
 interface GeminiResponse {
   candidates: {
@@ -17,8 +38,8 @@ export async function generateExampleSentences(
   frenchTranslation: string,
   count: number = 4
 ): Promise<string[]> {
-  if (GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY') {
-    throw new Error('Please configure your Gemini API key in services/gemini.ts');
+  if (!GEMINI_API_KEY) {
+    throw new Error('Please configure EXPO_PUBLIC_GEMINI_API_KEY in your .env file');
   }
 
   const prompt = `Generate ${count} different example sentences in Portuguese using the word or expression "${portugueseWord}" (which means "${frenchTranslation}" in French).
@@ -35,7 +56,8 @@ Requirements:
 ...`;
 
   try {
-    const response = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
+    const model = await resolveModel();
+    const response = await fetch(buildGeminiUrl(model), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -88,8 +110,8 @@ export interface StoryResult {
 export async function generateStory(
   words: { portuguese: string; french: string }[]
 ): Promise<StoryResult> {
-  if (GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY') {
-    throw new Error('Please configure your Gemini API key in services/gemini.ts');
+  if (!GEMINI_API_KEY) {
+    throw new Error('Please configure EXPO_PUBLIC_GEMINI_API_KEY in your .env file');
   }
 
   // Select a random subset of words (15-25 words) to include in the story
@@ -115,7 +137,8 @@ Requirements:
 - Do NOT use any markdown formatting (no bold, no italics, no asterisks)`;
 
   try {
-    const response = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
+    const model = await resolveModel();
+    const response = await fetch(buildGeminiUrl(model), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
