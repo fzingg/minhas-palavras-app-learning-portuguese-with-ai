@@ -1,6 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Paths, File } from 'expo-file-system';
-import * as Speech from 'expo-speech';
 import {
   View,
   Text,
@@ -10,15 +8,26 @@ import {
   ActivityIndicator,
   Modal,
   Clipboard,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVocabulary } from '../../contexts/VocabularyContext';
 import { generateStory, StoryResult } from '../../services/gemini';
 
-// Helper to find European Portuguese voice
+// Platform-specific imports
+let Speech: typeof import('expo-speech') | null = null;
+let FileSystem: { Paths: any; File: any } | null = null;
+
+if (Platform.OS !== 'web') {
+  Speech = require('expo-speech');
+  FileSystem = require('expo-file-system');
+}
+
+// Helper to find European Portuguese voice (mobile only)
 let ptPTVoiceId: string | null = null;
 
 async function findPtPTVoice(): Promise<string | null> {
+  if (Platform.OS === 'web' || !Speech) return null;
   if (ptPTVoiceId !== null) return ptPTVoiceId;
 
   try {
@@ -53,7 +62,15 @@ interface UsedWord {
   french: string;
 }
 
-const getStoryFile = () => new File(Paths.document, 'lastStory.json');
+const STORY_STORAGE_KEY = 'lastStory';
+
+// Platform-specific file helpers
+const getStoryFile = () => {
+  if (Platform.OS !== 'web' && FileSystem) {
+    return new FileSystem.File(FileSystem.Paths.document, 'lastStory.json');
+  }
+  return null;
+};
 
 export default function ReadScreen() {
   const { state } = useVocabulary();
@@ -68,11 +85,20 @@ export default function ReadScreen() {
   useEffect(() => {
     const loadSavedStory = async () => {
       try {
-        const file = getStoryFile();
-        if (file.exists) {
-          const content = await file.text();
-          const saved = JSON.parse(content) as StoryResult;
-          setStoryResult(saved);
+        if (Platform.OS === 'web') {
+          // Web: use localStorage
+          const saved = localStorage.getItem(STORY_STORAGE_KEY);
+          if (saved) {
+            setStoryResult(JSON.parse(saved) as StoryResult);
+          }
+        } else {
+          // Mobile: use file system
+          const file = getStoryFile();
+          if (file && file.exists) {
+            const content = await file.text();
+            const saved = JSON.parse(content) as StoryResult;
+            setStoryResult(saved);
+          }
         }
       } catch (err) {
         console.log('No saved story found');
@@ -81,11 +107,19 @@ export default function ReadScreen() {
     loadSavedStory();
   }, []);
 
-  // Save story to file
+  // Save story to file/localStorage
   const saveStory = (result: StoryResult) => {
     try {
-      const file = getStoryFile();
-      file.write(JSON.stringify(result));
+      if (Platform.OS === 'web') {
+        // Web: use localStorage
+        localStorage.setItem(STORY_STORAGE_KEY, JSON.stringify(result));
+      } else {
+        // Mobile: use file system
+        const file = getStoryFile();
+        if (file) {
+          file.write(JSON.stringify(result));
+        }
+      }
     } catch (err) {
       console.error('Failed to save story:', err);
     }
@@ -100,7 +134,7 @@ export default function ReadScreen() {
   };
 
   const handleListenStory = async () => {
-    if (!storyResult?.story) return;
+    if (!storyResult?.story || Platform.OS === 'web' || !Speech) return;
 
     if (isSpeaking) {
       Speech.stop();
@@ -278,18 +312,26 @@ export default function ReadScreen() {
                   {copied ? 'Copié !' : 'Copier'}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.copyButton, isSpeaking && styles.listenButtonActive]} onPress={handleListenStory}>
-                <Ionicons name={isSpeaking ? 'stop' : 'volume-high'} size={18} color={isSpeaking ? '#fff' : '#1e3d60'} />
-                <Text style={[styles.copyButtonText, isSpeaking && styles.listenButtonTextActive]}>
-                  {isSpeaking ? 'Stop' : 'Écouter'}
-                </Text>
-              </TouchableOpacity>
+              {Platform.OS !== 'web' && (
+                <TouchableOpacity style={[styles.copyButton, isSpeaking && styles.listenButtonActive]} onPress={handleListenStory}>
+                  <Ionicons name={isSpeaking ? 'stop' : 'volume-high'} size={18} color={isSpeaking ? '#fff' : '#1e3d60'} />
+                  <Text style={[styles.copyButtonText, isSpeaking && styles.listenButtonTextActive]}>
+                    {isSpeaking ? 'Stop' : 'Écouter'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {renderStoryWithHighlights()}
           </ScrollView>
 
           <View style={styles.footer}>
+            {error && (
+              <View style={styles.errorContainer}>
+                <Ionicons name="alert-circle" size={20} color="#E74C3C" />
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            )}
             <TouchableOpacity
               style={[styles.newStoryButton, isGenerating && styles.generateButtonDisabled]}
               onPress={handleGenerateStory}

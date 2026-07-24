@@ -30,6 +30,10 @@ interface GeminiResponse {
     content: {
       parts: { text: string }[];
     };
+    // "STOP" = complete. "MAX_TOKENS" = output hit the budget mid-generation and
+    // is truncated — the text is partial, not a valid result, so we treat it as
+    // a failure rather than silently showing a cut-off sentence/story.
+    finishReason?: string;
   }[];
 }
 
@@ -70,10 +74,12 @@ Requirements:
         ],
         generationConfig: {
           temperature: 0.7,
-          maxOutputTokens: 500,
-          // Disable "thinking" — 2.5+ models spend the output budget on reasoning
-          // tokens by default, truncating short outputs like these sentences.
-          thinkingConfig: { thinkingBudget: 0 },
+          // maxOutputTokens covers BOTH reasoning ("thinking") tokens and the
+          // actual sentences. Gemini 3 can't disable thinking (thinkingBudget:0
+          // -> 400 INVALID_ARGUMENT), so we cap it with thinkingLevel:"low"
+          // (~360 thinking tokens observed) and leave headroom for the output.
+          maxOutputTokens: 1000,
+          thinkingConfig: { thinkingLevel: 'low' },
         },
       }),
     });
@@ -84,7 +90,12 @@ Requirements:
     }
 
     const data: GeminiResponse = await response.json();
-    const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const candidate = data.candidates?.[0];
+    const generatedText = candidate?.content?.parts?.[0]?.text?.trim();
+
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Réponse tronquée (budget de tokens dépassé). Réessayez.');
+    }
 
     if (!generatedText) {
       throw new Error('No response from Gemini');
@@ -154,10 +165,11 @@ Requirements:
         ],
         generationConfig: {
           temperature: 0.8,
-          maxOutputTokens: 2000,
-          // Disable "thinking" so the full token budget goes to the story,
-          // not to reasoning tokens (see generateExampleSentences).
-          thinkingConfig: { thinkingBudget: 0 },
+          // ~4000-character story needs ~2500 output tokens, plus ~1500 thinking
+          // tokens (Gemini 3 can't disable thinking; thinkingLevel:"low" caps it).
+          // 6000 leaves margin so the story finishes with STOP, not MAX_TOKENS.
+          maxOutputTokens: 6000,
+          thinkingConfig: { thinkingLevel: 'low' },
         },
       }),
     });
@@ -168,7 +180,12 @@ Requirements:
     }
 
     const data: GeminiResponse = await response.json();
-    const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const candidate = data.candidates?.[0];
+    const generatedText = candidate?.content?.parts?.[0]?.text?.trim();
+
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Histoire tronquée (budget de tokens dépassé). Réessayez.');
+    }
 
     if (!generatedText) {
       throw new Error('No response from Gemini');
