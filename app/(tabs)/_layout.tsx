@@ -54,6 +54,14 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="write"
+        options={{
+          headerTitle: () => <HeaderTitle title="Écrire" />,
+          tabBarLabel: 'Écrire',
+          tabBarIcon: ({ color, size }) => <Ionicons name="create" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="settings"
         options={{
           headerTitle: () => <HeaderTitle title="Paramètres" />,

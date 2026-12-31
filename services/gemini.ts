@@ -4,6 +4,11 @@
 // can be swapped when Google retires a model — no app rebuild/reinstall needed.
 
 import { getGeminiModel } from './firebase';
+import {
+  parseWritingExercise,
+  VocabWord,
+  WritingExercise,
+} from '../utils/writingExercise';
 
 const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -113,6 +118,95 @@ Requirements:
   } catch (error: any) {
     console.error('Gemini error:', error);
     throw new Error(error.message || 'Failed to generate example sentences');
+  }
+}
+
+const WRITING_SENTENCE_COUNT = 10;
+const WRITING_WORD_COUNT = 12;
+
+export async function generateWritingExercise(
+  words: VocabWord[]
+): Promise<WritingExercise> {
+  if (!GEMINI_API_KEY) {
+    throw new Error('Please configure EXPO_PUBLIC_GEMINI_API_KEY in your .env file');
+  }
+
+  const selectedWords = [...words]
+    .sort(() => Math.random() - 0.5)
+    .slice(0, WRITING_WORD_COUNT);
+  const wordList = selectedWords.map(w => `${w.portuguese} (${w.french})`).join(', ');
+
+  const prompt = `You are creating a translation exercise for a French speaker learning European Portuguese (Portugal), level B1.
+
+Write a short coherent story of exactly ${WRITING_SENTENCE_COUNT} sentences in European Portuguese that naturally uses as many of these vocabulary words as possible:
+
+${wordList}
+
+Then give the French translation of each sentence.
+
+Requirements:
+- European Portuguese only, never Brazilian: use "estar a + infinitive" (never the gerund), "tu" between friends, Portugal vocabulary (pequeno-almoço, autocarro, comboio, telemóvel, casa de banho), enclitic pronouns (diz-me, levo-lhe)
+- B1 level: everyday situations, sentences of 8 to 18 words, a mix of present and past tenses
+- One sentence per item: the French and the Portuguese must say the same thing
+- Natural, idiomatic French
+- No markdown, no title, no explanations`;
+
+  try {
+    const model = await resolveModel();
+    const response = await fetch(buildGeminiUrl(model), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.8,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              sentences: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: { pt: { type: 'STRING' }, fr: { type: 'STRING' } },
+                  required: ['pt', 'fr'],
+                  // Gemini writes the fields in this order: the Portuguese (built
+                  // from the vocabulary) comes first and the French translates it.
+                  // Without this, keys are emitted alphabetically (fr before pt).
+                  propertyOrdering: ['pt', 'fr'],
+                },
+              },
+            },
+            required: ['sentences'],
+          },
+          // ~10 sentence pairs need ~1500 output tokens, plus ~1500 thinking
+          // tokens (thinkingLevel:"low"); 5000 leaves margin to finish with STOP.
+          maxOutputTokens: 5000,
+          thinkingConfig: { thinkingLevel: 'low' },
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Gemini API error: ${response.status} - ${errorText}`);
+    }
+
+    const data: GeminiResponse = await response.json();
+    const candidate = data.candidates?.[0];
+    const generatedText = candidate?.content?.parts?.[0]?.text;
+
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Texte tronqué (budget de tokens dépassé). Réessayez.');
+    }
+    if (!generatedText) {
+      throw new Error('No response from Gemini');
+    }
+
+    return parseWritingExercise(generatedText, selectedWords);
+  } catch (error: any) {
+    console.error('Gemini error:', error);
+    throw new Error(error.message || 'Failed to generate writing exercise');
   }
 }
 
